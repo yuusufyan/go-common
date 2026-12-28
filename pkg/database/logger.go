@@ -10,6 +10,18 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 )
 
+func init() {
+	// db.Scan traces through gorm's package-level recorder, which consults this hook
+	// instead of the session logger's ParamsFilter.
+	gormlogger.RecorderParamsFilter = dropParams
+}
+
+// dropParams keeps placeholders only: bound values can carry emails, password
+// hashes, or tokens, which must never reach the logs.
+func dropParams(_ context.Context, sql string, _ ...interface{}) (string, []interface{}) {
+	return sql, nil
+}
+
 // GormLogger is a custom GORM logger that uses logrus and is context-aware
 type GormLogger struct {
 	log           logger.Logger
@@ -38,6 +50,11 @@ func (l *GormLogger) Warn(ctx context.Context, msg string, data ...interface{}) 
 
 func (l *GormLogger) Error(ctx context.Context, msg string, data ...interface{}) {
 	l.log.WithCtx(ctx).Errorf(msg, data...)
+}
+
+// ParamsFilter implements gorm.ParamsFilter so traced SQL is logged without its values.
+func (l *GormLogger) ParamsFilter(ctx context.Context, sql string, params ...interface{}) (string, []interface{}) {
+	return dropParams(ctx, sql, params...)
 }
 
 func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
